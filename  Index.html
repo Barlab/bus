@@ -1,0 +1,1747 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港巴士實時到站預報 | 九巴・城巴・嶼巴</title>
+  <!-- 載入 Tailwind CSS 與 Google Fonts 繁體中文字型 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            kmb: {
+              DEFAULT: '#D9232E',
+              light: '#FDECEC',
+              dark: '#A81720',
+            },
+            ctb: {
+              DEFAULT: '#F5B800',
+              navy: '#003366',
+              light: '#FFF9E6',
+            },
+            nlb: {
+              DEFAULT: '#008080',
+              light: '#E6F4F4',
+              dark: '#005959',
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col antialiased selection:bg-blue-200">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="goToStage(1)">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-red-600 via-amber-400 to-teal-600 flex items-center justify-center shadow shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 6v6m8-6v6M4 12h16M5 4h14a2 2 0 012 2v11a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zm2 15v2m10-2v2" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-wide leading-tight">香港巴士實時到站預報</h1>
+          <p class="text-[11px] text-slate-300 leading-tight">全動態 API 連線・GPS 自動定位最近車站</p>
+        </div>
+      </div>
+
+      <!-- 手動立即同步按鈕 -->
+      <button
+        id="btn-reload-master"
+        onclick="forceReloadMasterData()"
+        title="立即從政府開放數據平台同步最新路線及車站"
+        class="flex items-center gap-1.5 text-xs bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold px-3 py-2 rounded-xl shadow-xs transition shrink-0"
+      >
+        <svg id="icon-reload-master" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        <span id="master-status-text">立即同步最新數據</span>
+      </button>
+    </div>
+
+    <!-- 每週自動更新狀態列 -->
+    <div class="bg-slate-950/70 border-t border-slate-800 px-4 py-1.5">
+      <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-slate-300">
+        <div class="flex items-center gap-2">
+          <span id="sync-indicator-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="sync-last-updated">上次更新：正在檢查快取…</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="sync-route-summary" class="text-slate-400">總路線：-- 條</span>
+          <span class="text-slate-600">|</span>
+          <span id="sync-next-updated" class="text-amber-300/90">下次自動更新：--</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 三階段麵包屑導覽列 -->
+    <div class="bg-slate-800/90 border-t border-slate-700/80">
+      <div class="max-w-3xl mx-auto px-4 py-2 grid grid-cols-3 gap-2 text-xs font-medium">
+        <button
+          id="step-tab-1"
+          onclick="goToStage(1)"
+          class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg transition bg-blue-600 text-white shadow-sm"
+        >
+          <span class="w-4 h-4 rounded-full bg-white/20 text-[11px] flex items-center justify-center font-bold">1</span>
+          <span>搜尋路線</span>
+        </button>
+
+        <button
+          id="step-tab-2"
+          onclick="if(state.selectedDirection) goToStage(2)"
+          disabled
+          class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg transition text-slate-400 disabled:opacity-50"
+        >
+          <span class="w-4 h-4 rounded-full bg-white/10 text-[11px] flex items-center justify-center font-bold">2</span>
+          <span>選擇車站</span>
+        </button>
+
+        <button
+          id="step-tab-3"
+          onclick="if(state.selectedStop) goToStage(3)"
+          disabled
+          class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg transition text-slate-400 disabled:opacity-50"
+        >
+          <span class="w-4 h-4 rounded-full bg-white/10 text-[11px] flex items-center justify-center font-bold">3</span>
+          <span>到站預報</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 離線或 API 異常提示橫幅 -->
+  <div id="fallback-banner" class="max-w-3xl w-full mx-auto px-4 pt-3 hidden">
+    <div class="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+      <div class="flex items-start gap-2.5 text-xs sm:text-sm">
+        <span class="text-amber-600 font-black text-base leading-none mt-0.5">⚠</span>
+        <div>
+          <p id="fallback-banner-title" class="font-bold">部分政府數據端點暫時未能連線</p>
+          <p id="fallback-banner-desc" class="text-xs text-amber-800 mt-0.5">目前正使用本機快取資料運作，或可按右側按鈕重新嘗試同步。</p>
+        </div>
+      </div>
+      <button
+        onclick="forceReloadMasterData()"
+        class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shrink-0 transition"
+      >
+        立即重試同步
+      </button>
+    </div>
+  </div>
+
+  <!-- 輕量提示訊息橫幅 (Toast) -->
+  <div id="toast-container" class="max-w-3xl w-full mx-auto px-4 pt-3 hidden">
+    <div id="toast-box" class="bg-blue-50 border border-blue-200 text-blue-900 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs text-xs sm:text-sm font-medium">
+      <span id="toast-message"></span>
+      <button onclick="hideToast()" class="text-xs font-bold opacity-70 hover:opacity-100 px-2 py-1">關閉</button>
+    </div>
+  </div>
+
+  <!-- 主要內容容器 -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-4 space-y-4">
+
+    <!-- 階段 0 載入畫面 -->
+    <section id="stage-0-loader" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 text-center space-y-3">
+      <div class="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+      <h2 class="text-base font-bold text-slate-800">正在同步香港巴士路線及車站資料…</h2>
+      <p id="loader-detail" class="text-xs text-slate-500">正在連線至 DATA.GOV.HK 擷取九巴、城巴及新大嶼山巴士路線表</p>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 階段 1：搜尋巴士路線及選擇方向                                         -->
+    <!-- =================================================================== -->
+    <section id="stage-1" class="hidden space-y-4">
+      <!-- 最近查詢紀錄 -->
+      <div id="recent-stops-wrapper" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-500 flex items-center gap-1">
+            <svg class="w-3.5 h-3.5 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" />
+            </svg>
+            最近查詢車站（一按即查到站時間）
+          </span>
+          <button onclick="clearRecentStops()" class="text-[11px] text-slate-400 hover:text-red-500">清除紀錄</button>
+        </div>
+        <div id="recent-stops-list" class="flex gap-2 overflow-x-auto pb-1"></div>
+      </div>
+
+      <!-- 搜尋輸入框與快速範例 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <label for="route-input" class="block text-sm font-bold text-slate-700">
+          輸入巴士路線號碼 或 目的地名稱（無須預先選擇巴士公司）
+        </label>
+        <div class="relative flex items-center">
+          <input
+            id="route-input"
+            type="text"
+            inputmode="search"
+            autocomplete="off"
+            placeholder="例如：8P、1A、968、A21 或 尖沙咀、銅鑼灣、機場"
+            oninput="handleRouteSearch(this.value)"
+            class="w-full text-lg sm:text-xl font-bold bg-slate-50 border-2 border-slate-300 focus:border-blue-600 focus:bg-white rounded-xl pl-4 pr-20 py-3 outline-none transition"
+          />
+          <button
+            id="btn-clear-input"
+            onclick="clearSearchInput()"
+            class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 px-2.5 py-1.5 rounded-lg transition"
+          >
+            清除
+          </button>
+        </div>
+
+        <!-- 熱門路線快速點選 -->
+        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+          <span class="text-xs text-slate-400 mr-1">熱門測試：</span>
+          <button onclick="setSearchQuery('8P')" class="text-xs font-bold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 transition">8P（跨公司對比）</button>
+          <button onclick="setSearchQuery('1A')" class="text-xs font-bold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 transition">1A</button>
+          <button onclick="setSearchQuery('968')" class="text-xs font-bold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 transition">968</button>
+          <button onclick="setSearchQuery('A21')" class="text-xs font-bold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 transition">A21</button>
+          <button onclick="setSearchQuery('B2')" class="text-xs font-bold bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 transition">B2（嶼巴）</button>
+        </div>
+      </div>
+
+      <!-- 符合方向列表 -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between px-1">
+          <h2 id="direction-results-title" class="text-xs font-bold text-slate-500">請輸入巴士路線號碼或目的地開始搜尋</h2>
+          <span id="direction-results-count" class="text-xs font-bold text-blue-600"></span>
+        </div>
+        <div id="direction-cards-list" class="space-y-2.5">
+          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-400 text-sm">
+            輸入路線號碼（例如 <strong class="text-slate-600">8P</strong>）或目的地（例如 <strong class="text-slate-600">尖沙咀</strong>、<strong class="text-slate-600">機場</strong>），系統將自動列出九巴、城巴及新大嶼山巴士所有符合方向。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 階段 2：選擇沿途上車巴士站（支援 GPS 自動定位最近車站）                   -->
+    <!-- =================================================================== -->
+    <section id="stage-2" class="hidden space-y-4">
+      <!-- 返回搜尋與路線方向摘要 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <button
+            onclick="goToStage(1)"
+            class="inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl transition"
+          >
+            <span>← 返回路線搜尋</span>
+          </button>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              id="btn-locate-nearest"
+              onclick="locateNearestStop(true)"
+              class="inline-flex items-center gap-1 text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg transition"
+              title="重新定位您的目前位置以尋找最近車站"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v2m0 16v2m10-10h-2M4 12H2m15.364-6.364l-1.414 1.414M8.05 15.95l-1.414 1.414m0-11.314l1.414 1.414m9.9 9.9l1.414 1.414M12 8a4 4 0 100 8 4 4 0 000-8z" />
+              </svg>
+              <span>定位最近站</span>
+            </button>
+            <span id="stops-total-count" class="text-xs font-bold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-lg">
+              載入中…
+            </span>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-100 pt-3 space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="stage2-operator-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full"></span>
+            <span id="stage2-route-no" class="text-2xl font-black text-slate-900"></span>
+            <span id="stage2-dest" class="text-base font-extrabold text-slate-800"></span>
+          </div>
+          <p id="stage2-orig" class="text-xs text-slate-500"></p>
+        </div>
+
+        <!-- 沿途車站名稱快速篩選欄 -->
+        <div class="relative pt-1">
+          <input
+            id="stop-filter-input"
+            type="text"
+            placeholder="篩選沿途車站名稱（例如：轉車站、總站、紅磡…）"
+            oninput="filterStopsList(this.value)"
+            class="w-full text-sm bg-slate-50 border border-slate-300 focus:border-blue-600 focus:bg-white rounded-xl pl-3.5 pr-16 py-2.5 outline-none transition"
+          />
+          <button
+            id="btn-clear-stop-filter"
+            onclick="clearStopFilter()"
+            class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 px-2 py-1 rounded-lg"
+          >
+            清除
+          </button>
+        </div>
+      </div>
+
+      <!-- GPS 定位最近車站推薦卡片 -->
+      <div id="nearest-stop-banner" class="hidden bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl shadow-md p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 text-xs font-extrabold bg-white/20 px-2.5 py-1 rounded-full">
+            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+              <path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd" />
+            </svg>
+            <span>距離您目前位置最近的車站</span>
+          </span>
+          <span id="nearest-stop-distance" class="text-xs font-black bg-black/25 px-2.5 py-1 rounded-lg">
+            距離約 -- 米
+          </span>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="nearest-stop-seq" class="w-6 h-6 rounded-full bg-white text-emerald-700 text-xs font-black flex items-center justify-center shrink-0">1</span>
+              <span id="nearest-stop-name" class="text-base sm:text-lg font-black truncate">車站名稱</span>
+            </div>
+          </div>
+
+          <button
+            id="btn-select-nearest-stop"
+            onclick="selectNearestStopNow()"
+            class="shrink-0 bg-white hover:bg-emerald-50 active:bg-emerald-100 text-emerald-800 text-xs sm:text-sm font-black px-3.5 py-2 rounded-xl shadow-xs transition"
+          >
+            立即查看到站 ›
+          </button>
+        </div>
+      </div>
+
+      <!-- 車站載入中提示 -->
+      <div id="stage2-loader" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center space-y-2.5">
+        <div class="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+        <p class="text-sm font-medium text-slate-600">正在擷取該路線的沿途巴士站清單…</p>
+      </div>
+
+      <!-- 無車站資料提示 -->
+      <div id="stage2-empty" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center space-y-2">
+        <p class="text-base font-bold text-slate-700">此方向暫無沿途車站資料</p>
+        <p class="text-xs text-slate-400">此路線可能為單向循環線或特別班次，請返回選擇另一方向。</p>
+      </div>
+
+      <!-- 沿途車站列表 -->
+      <div id="stops-list-wrapper" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-600">
+          <span>請點選您的上車巴士站以查看實時到站預報</span>
+          <span id="gps-status-label" class="text-[11px] font-medium text-slate-400"></span>
+        </div>
+        <!-- iOS / Google Sites iframe 定位受限提示列 -->
+        <div id="gps-iframe-warning" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span id="gps-warning-text">偵測到網頁正嵌入於 Google Sites 框架內，iOS 瀏覽器會封鎖框架內的 GPS 權限彈窗。</span>
+          <a id="btn-open-standalone" href="#" target="_blank" rel="noopener" class="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2.5 py-1 rounded-lg shrink-0">
+            在獨立分頁開啟 ↗
+          </a>
+        </div>
+        <div id="stops-list" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 階段 3：實時到站預報及自動倒數更新                                    -->
+    <!-- =================================================================== -->
+    <section id="stage-3" class="hidden space-y-4">
+      <!-- 路線與上車車站摘要卡片 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <button
+            onclick="goToStage(2)"
+            class="inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl transition"
+          >
+            <span>← 返回車站列表</span>
+          </button>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              id="btn-prev-stop"
+              onclick="stepAdjacentStop(-1)"
+              disabled
+              class="text-xs font-bold bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 px-2.5 py-2 rounded-xl transition"
+            >
+              ↑ 上一站
+            </button>
+            <button
+              id="btn-next-stop"
+              onclick="stepAdjacentStop(1)"
+              disabled
+              class="text-xs font-bold bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 px-2.5 py-2 rounded-xl transition"
+            >
+              下一站 ↓
+            </button>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-100 pt-3 space-y-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="stage3-operator-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full"></span>
+            <span id="stage3-route-no" class="text-2xl font-black text-slate-900"></span>
+            <span id="stage3-dest" class="text-base font-extrabold text-slate-800"></span>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 flex items-center gap-3">
+            <span id="stage3-stop-seq" class="w-8 h-8 rounded-full bg-blue-600 text-white text-sm font-black flex items-center justify-center shrink-0">1</span>
+            <div class="min-w-0">
+              <div class="text-[11px] font-bold text-slate-400">目前所選上車車站</div>
+              <div id="stage3-stop-name" class="text-base sm:text-lg font-extrabold text-slate-900 truncate"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 實時到站預報卡片 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <!-- 頂部狀態與手動立即更新按鈕 -->
+        <div class="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div class="space-y-0.5">
+            <div class="text-xs font-extrabold text-slate-700 flex items-center gap-2">
+              <span>實時到站時間預報</span>
+              <span id="eta-countdown-badge" class="text-[11px] font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                30 秒後自動更新
+              </span>
+            </div>
+            <div id="eta-last-updated" class="text-[11px] text-slate-400">更新時間：--:--:--</div>
+          </div>
+
+          <button
+            onclick="fetchLiveEta(true)"
+            class="inline-flex items-center gap-1.5 text-xs font-bold bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-3 py-2 rounded-xl shadow-xs transition shrink-0"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>立即更新</span>
+          </button>
+        </div>
+
+        <!-- 30 秒自動更新倒數進度條 -->
+        <div class="w-full h-1 bg-slate-100">
+          <div id="eta-countdown-bar" class="h-full bg-blue-600 transition-all duration-1000 ease-linear" style="width: 100%"></div>
+        </div>
+
+        <!-- ETA 載入中畫面 -->
+        <div id="eta-loader" class="hidden p-8 text-center space-y-2">
+          <div class="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p class="text-xs font-medium text-slate-500">正在向巴士公司伺服器查詢實時到站預報…</p>
+        </div>
+
+        <!-- 班次列表容器 -->
+        <div id="eta-results-list" class="divide-y divide-slate-100"></div>
+      </div>
+
+      <!-- 底部資料來源說明 -->
+      <p class="text-center text-[11px] text-slate-400 px-2">
+        實時到站數據由香港特別行政區政府「資料一線通」(DATA.GOV.HK)、九巴、城巴及新大嶼山巴士提供，每分鐘更新。
+      </p>
+    </section>
+
+  </main>
+
+  <footer class="max-w-3xl w-full mx-auto px-4 py-4 text-center text-[11px] text-slate-400">
+    香港巴士實時到站預報・全繁體中文即時查詢工具
+  </footer>
+
+  <script>
+    /**
+     * ============================================================================
+     * 香港巴士實時到站預報系統 — 零硬編碼全動態 API、IndexedDB 與 GPS 最近車站定位
+     * ============================================================================
+     */
+
+    const IDB_NAME = 'HKBusEtaDatabase';
+    const IDB_VERSION = 2;
+    const STORE_MASTER = 'masterDatasets';
+    const STORE_CTB_STOPS = 'ctbStops';
+    const CACHE_KEY_RECENT = 'hk_bus_eta_recent_v2';
+    const WEEKLY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+    const state = {
+      currentStage: 0,
+      db: null,
+      masterData: {
+        kmbRoutes: [],
+        kmbStopsMap: new Map(),
+        ctbRoutes: [],
+        nlbRoutes: [],
+        lastUpdated: 0,
+      },
+      ctbStopsCache: new Map(), // stopId -> { name_tc, lat, long }
+      searchQuery: '',
+      directionCandidates: [],
+      selectedDirection: null,
+      currentStops: [],
+      stopFilterQuery: '',
+      nearestStopIndex: -1,
+      nearestStopDistanceM: null,
+      userCoords: null,
+      selectedStopIndex: -1,
+      selectedStop: null,
+      etaTimer: null,
+      countdownSeconds: 30,
+    };
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      state.db = await openBusDatabase();
+      await loadCtbStopCacheFromIDB();
+      renderRecentStops();
+      await initMasterData(false);
+    });
+
+    /**
+     * ============================================================================
+     * IndexedDB 封裝層
+     * ============================================================================
+     */
+    function openBusDatabase() {
+      return new Promise((resolve) => {
+        if (!window.indexedDB) {
+          resolve(null);
+          return;
+        }
+        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = (event) => {
+          const db = event.target.result;
+          if (!db.objectStoreNames.contains(STORE_MASTER)) {
+            db.createObjectStore(STORE_MASTER, { keyPath: 'id' });
+          }
+          if (!db.objectStoreNames.contains(STORE_CTB_STOPS)) {
+            db.createObjectStore(STORE_CTB_STOPS, { keyPath: 'stopId' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    function idbGetMaster() {
+      return new Promise((resolve) => {
+        if (!state.db) return resolve(null);
+        try {
+          const tx = state.db.transaction(STORE_MASTER, 'readonly');
+          const req = tx.objectStore(STORE_MASTER).get('weekly_bundle');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    }
+
+    function idbSaveMaster(bundle) {
+      return new Promise((resolve) => {
+        if (!state.db) return resolve(false);
+        try {
+          const tx = state.db.transaction(STORE_MASTER, 'readwrite');
+          tx.objectStore(STORE_MASTER).put({ id: 'weekly_bundle', ...bundle });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    }
+
+    function loadCtbStopCacheFromIDB() {
+      return new Promise((resolve) => {
+        if (!state.db) return resolve();
+        try {
+          const tx = state.db.transaction(STORE_CTB_STOPS, 'readonly');
+          const req = tx.objectStore(STORE_CTB_STOPS).getAll();
+          req.onsuccess = () => {
+            const rows = req.result || [];
+            for (const row of rows) {
+              // 兼容舊版僅存字串的格式與新版含經緯度的物件格式
+              if (typeof row.data === 'object' && row.data !== null) {
+                state.ctbStopsCache.set(row.stopId, row.data);
+              } else if (row.name_tc) {
+                state.ctbStopsCache.set(row.stopId, {
+                  name_tc: row.name_tc,
+                  lat: row.lat ?? null,
+                  long: row.long ?? null,
+                });
+              }
+            }
+            resolve();
+          };
+          req.onerror = () => resolve();
+        } catch (e) {
+          resolve();
+        }
+      });
+    }
+
+    function saveCtbStopsBatchToIDB(entries) {
+      if (!state.db || !entries.length) return;
+      try {
+        const tx = state.db.transaction(STORE_CTB_STOPS, 'readwrite');
+        const store = tx.objectStore(STORE_CTB_STOPS);
+        for (const [stopId, info] of entries) {
+          store.put({ stopId, name_tc: info.name_tc, lat: info.lat, long: info.long });
+        }
+      } catch (e) {
+        console.warn('寫入城巴車站快取至 IndexedDB 失敗:', e);
+      }
+    }
+
+    /**
+     * 更新頂部「每週自動更新」狀態列
+     */
+    function updateSyncStatusUI(lastUpdatedMs, isOfflineFallback = false) {
+      const lastEl = document.getElementById('sync-last-updated');
+      const nextEl = document.getElementById('sync-next-updated');
+      const sumEl = document.getElementById('sync-route-summary');
+      const dotEl = document.getElementById('sync-indicator-dot');
+
+      const totalRoutes =
+        state.masterData.kmbRoutes.length +
+        state.masterData.ctbRoutes.length +
+        state.masterData.nlbRoutes.length;
+
+      sumEl.textContent = `已載入路線：${totalRoutes.toLocaleString()} 條`;
+
+      if (lastUpdatedMs > 0) {
+        const lastDate = new Date(lastUpdatedMs);
+        const nextDate = new Date(lastUpdatedMs + WEEKLY_TTL_MS);
+        lastEl.textContent = `上次更新：${formatFullDateTime(lastDate)}`;
+        nextEl.textContent = `下次自動更新：${formatShortDate(nextDate)}`;
+        dotEl.className = isOfflineFallback
+          ? 'w-2 h-2 rounded-full bg-amber-400'
+          : 'w-2 h-2 rounded-full bg-emerald-400';
+      } else {
+        lastEl.textContent = '上次更新：尚未同步';
+        nextEl.textContent = '下次自動更新：待首次同步';
+        dotEl.className = 'w-2 h-2 rounded-full bg-red-400';
+      }
+    }
+
+    function showFallbackBanner(title, desc) {
+      document.getElementById('fallback-banner-title').textContent = title;
+      document.getElementById('fallback-banner-desc').textContent = desc;
+      document.getElementById('fallback-banner').classList.remove('hidden');
+    }
+
+    function hideFallbackBanner() {
+      document.getElementById('fallback-banner').classList.add('hidden');
+    }
+
+    let toastTimeout = null;
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const box = document.getElementById('toast-box');
+      const msgEl = document.getElementById('toast-message');
+      if (!container || !box || !msgEl) return;
+
+      msgEl.textContent = message;
+      if (type === 'error') {
+        box.className = 'bg-red-50 border border-red-200 text-red-900 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs text-xs sm:text-sm font-medium';
+      } else if (type === 'success') {
+        box.className = 'bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs text-xs sm:text-sm font-medium';
+      } else {
+        box.className = 'bg-blue-50 border border-blue-200 text-blue-900 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs text-xs sm:text-sm font-medium';
+      }
+
+      container.classList.remove('hidden');
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(hideToast, 4500);
+    }
+
+    function hideToast() {
+      const container = document.getElementById('toast-container');
+      if (container) container.classList.add('hidden');
+    }
+
+    /**
+     * 切換三階段畫面與頂部步驟指示器
+     */
+    function goToStage(stageNum) {
+      state.currentStage = stageNum;
+
+      document.getElementById('stage-0-loader').classList.toggle('hidden', stageNum !== 0);
+      document.getElementById('stage-1').classList.toggle('hidden', stageNum !== 1);
+      document.getElementById('stage-2').classList.toggle('hidden', stageNum !== 2);
+      document.getElementById('stage-3').classList.toggle('hidden', stageNum !== 3);
+
+      if (stageNum !== 3 && state.etaTimer) {
+        clearInterval(state.etaTimer);
+        state.etaTimer = null;
+      }
+
+      const tab1 = document.getElementById('step-tab-1');
+      const tab2 = document.getElementById('step-tab-2');
+      const tab3 = document.getElementById('step-tab-3');
+
+      tab2.disabled = !state.selectedDirection;
+      tab3.disabled = !state.selectedStop;
+
+      [tab1, tab2, tab3].forEach((tab, idx) => {
+        const step = idx + 1;
+        if (step === stageNum) {
+          tab.className = 'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg transition bg-blue-600 text-white shadow-sm';
+        } else if (!tab.disabled) {
+          tab.className = 'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg transition bg-slate-700/70 text-slate-200 hover:bg-slate-700 cursor-pointer';
+        } else {
+          tab.className = 'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg transition text-slate-400 disabled:opacity-50';
+        }
+      });
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /**
+     * ============================================================================
+     * 階段 0：檢查每週快取，過期或首次使用時從 DATA.GOV.HK 平行下載最新主資料庫
+     * ============================================================================
+     */
+    async function initMasterData(forceRefresh = false) {
+      const reloadIcon = document.getElementById('icon-reload-master');
+      const btnText = document.getElementById('master-status-text');
+      reloadIcon.classList.add('animate-spin');
+      btnText.textContent = '正在同步…';
+
+      const cachedBundle = await idbGetMaster();
+      const isCacheValid =
+        cachedBundle &&
+        cachedBundle.lastUpdated &&
+        Date.now() - cachedBundle.lastUpdated < WEEKLY_TTL_MS &&
+        (cachedBundle.kmbRoutes?.length || cachedBundle.ctbRoutes?.length);
+
+      if (!forceRefresh && isCacheValid) {
+        state.masterData = {
+          kmbRoutes: cachedBundle.kmbRoutes || [],
+          kmbStopsMap: new Map(cachedBundle.kmbStopsEntries || []),
+          ctbRoutes: cachedBundle.ctbRoutes || [],
+          nlbRoutes: cachedBundle.nlbRoutes || [],
+          lastUpdated: cachedBundle.lastUpdated,
+        };
+        updateSyncStatusUI(cachedBundle.lastUpdated, false);
+        hideFallbackBanner();
+        reloadIcon.classList.remove('animate-spin');
+        btnText.textContent = '立即同步最新數據';
+        goToStage(1);
+        if (state.searchQuery) handleRouteSearch(state.searchQuery);
+        return;
+      }
+
+      goToStage(0);
+      document.getElementById('loader-detail').textContent =
+        '正在向 DATA.GOV.HK 同步九巴/龍運路線、全港九巴車站、城巴路線及新大嶼山巴士路線…';
+
+      const endpoints = [
+        { name: '九巴/龍運路線表', url: 'https://data.etabus.gov.hk/v1/transport/kmb/route/', timeout: 30000 },
+        { name: '全港九巴車站總表', url: 'https://data.etabus.gov.hk/v1/transport/kmb/stop', timeout: 40000 },
+        { name: '城巴路線表', url: 'https://rt.data.gov.hk/v2/transport/citybus/route/CTB', timeout: 30000 },
+        { name: '新大嶼山巴士路線表', url: 'https://rt.data.gov.hk/v2/transport/nlb/route.php?action=list', timeout: 30000 },
+      ];
+
+      try {
+        const results = await Promise.allSettled(
+          endpoints.map(ep => fetchJsonWithRetry(ep.url, ep.timeout, 1))
+        );
+
+        const [kmbRRes, kmbSRes, ctbRRes, nlbRRes] = results;
+        const failedNames = [];
+        results.forEach((r, idx) => {
+          if (r.status === 'rejected') {
+            console.warn(`[同步失敗] ${endpoints[idx].name}:`, r.reason);
+            failedNames.push(endpoints[idx].name);
+          }
+        });
+
+        if (failedNames.length === 4) {
+          throw new Error('所有政府數據接口均無法連線');
+        }
+
+        const kmbRoutes =
+          kmbRRes.status === 'fulfilled' && kmbRRes.value?.data
+            ? kmbRRes.value.data
+            : (cachedBundle?.kmbRoutes || []);
+
+        let kmbStopsMap = new Map();
+        if (kmbSRes.status === 'fulfilled' && kmbSRes.value?.data) {
+          for (const s of kmbSRes.value.data) {
+            kmbStopsMap.set(s.stop, {
+              name_tc: s.name_tc || s.name_en,
+              lat: parseFloat(s.lat),
+              long: parseFloat(s.long),
+            });
+          }
+        } else if (cachedBundle?.kmbStopsEntries) {
+          kmbStopsMap = new Map(cachedBundle.kmbStopsEntries);
+        }
+
+        const ctbRoutes =
+          ctbRRes.status === 'fulfilled' && ctbRRes.value?.data
+            ? ctbRRes.value.data
+            : (cachedBundle?.ctbRoutes || []);
+
+        const nlbRoutes =
+          nlbRRes.status === 'fulfilled' && nlbRRes.value?.routes
+            ? nlbRRes.value.routes
+            : (cachedBundle?.nlbRoutes || []);
+
+        const nowTs = Date.now();
+        state.masterData = {
+          kmbRoutes,
+          kmbStopsMap,
+          ctbRoutes,
+          nlbRoutes,
+          lastUpdated: nowTs,
+        };
+
+        await idbSaveMaster({
+          lastUpdated: nowTs,
+          kmbRoutes,
+          kmbStopsEntries: Array.from(kmbStopsMap.entries()),
+          ctbRoutes,
+          nlbRoutes,
+        });
+
+        updateSyncStatusUI(nowTs, failedNames.length > 0);
+
+        if (failedNames.length > 0) {
+          showFallbackBanner(
+            `已同步部分數據（${4 - failedNames.length}/4 個接口成功）`,
+            `未能成功讀取：「${failedNames.join('、')}」（可能因資料量較大或伺服器暫時繁忙），其餘路線已更新至最新狀態。`
+          );
+        } else {
+          hideFallbackBanner();
+          if (forceRefresh) {
+            showToast('已完成每週路線及車站資料庫同步！下次將於 7 天後自動更新。', 'success');
+          }
+        }
+
+        goToStage(1);
+        if (state.searchQuery) handleRouteSearch(state.searchQuery);
+      } catch (err) {
+        console.error('同步主資料庫發生錯誤:', err);
+        if (cachedBundle) {
+          state.masterData = {
+            kmbRoutes: cachedBundle.kmbRoutes || [],
+            kmbStopsMap: new Map(cachedBundle.kmbStopsEntries || []),
+            ctbRoutes: cachedBundle.ctbRoutes || [],
+            nlbRoutes: cachedBundle.nlbRoutes || [],
+            lastUpdated: cachedBundle.lastUpdated || 0,
+          };
+          updateSyncStatusUI(cachedBundle.lastUpdated || 0, true);
+          showFallbackBanner(
+            '無法連線至政府開放數據伺服器',
+            '已自動載入本機舊版快取路線表，您仍可正常搜尋路線與查詢即時到站時間。'
+          );
+          goToStage(1);
+        } else {
+          updateSyncStatusUI(0, true);
+          showFallbackBanner(
+            '初次載入失敗：無法連線至政府數據伺服器',
+            '請檢查網路連線，或按右側「立即重試同步」按鈕重新下載路線表。'
+          );
+          goToStage(1);
+        }
+      } finally {
+        reloadIcon.classList.remove('animate-spin');
+        btnText.textContent = '立即同步最新數據';
+      }
+    }
+
+    async function fetchJsonWithRetry(url, timeoutMs = 30000, retries = 1) {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          const res = await fetchWithTimeout(url, timeoutMs);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await res.json();
+        } catch (err) {
+          if (attempt === retries) throw err;
+          await new Promise(r => setTimeout(r, 800));
+        }
+      }
+    }
+
+    function fetchWithTimeout(url, timeoutMs = 30000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+    }
+
+    function forceReloadMasterData() {
+      initMasterData(true);
+    }
+
+    /**
+     * ============================================================================
+     * 階段 1：搜尋路線號碼或繁體中文目的地
+     * ============================================================================
+     */
+    function setSearchQuery(q) {
+      const input = document.getElementById('route-input');
+      input.value = q;
+      handleRouteSearch(q);
+    }
+
+    function clearSearchInput() {
+      const input = document.getElementById('route-input');
+      input.value = '';
+      handleRouteSearch('');
+      input.focus();
+    }
+
+    function handleRouteSearch(rawVal) {
+      const query = (rawVal || '').trim().toUpperCase();
+      state.searchQuery = query;
+
+      const clearBtn = document.getElementById('btn-clear-input');
+      clearBtn.classList.toggle('hidden', query.length === 0);
+
+      const listEl = document.getElementById('direction-cards-list');
+      const titleEl = document.getElementById('direction-results-title');
+      const countEl = document.getElementById('direction-results-count');
+
+      if (!query) {
+        titleEl.textContent = '請輸入巴士路線號碼或目的地開始搜尋';
+        countEl.textContent = '';
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-400 text-sm">
+            輸入路線號碼（例如 <strong class="text-slate-600">8P</strong>）或目的地（例如 <strong class="text-slate-600">尖沙咀</strong>、<strong class="text-slate-600">機場</strong>），系統將自動列出九巴、城巴及新大嶼山巴士所有符合方向。
+          </div>
+        `;
+        return;
+      }
+
+      const candidates = [];
+
+      // 1. 九巴 / 龍運
+      for (const r of state.masterData.kmbRoutes) {
+        const routeCode = (r.route || '').toUpperCase();
+        const origTc = r.orig_tc || '';
+        const destTc = r.dest_tc || '';
+        if (
+          routeCode.startsWith(query) ||
+          origTc.includes(query) ||
+          destTc.includes(query)
+        ) {
+          candidates.push({
+            operator: 'KMB',
+            route: r.route,
+            bound: r.bound,
+            serviceType: String(r.service_type || '1'),
+            orig_tc: origTc,
+            dest_tc: destTc,
+            isExactRoute: routeCode === query,
+          });
+        }
+      }
+
+      // 2. 城巴（自動展開去程與回程兩個方向）
+      for (const r of state.masterData.ctbRoutes) {
+        const routeCode = (r.route || '').toUpperCase();
+        const origTc = r.orig_tc || '';
+        const destTc = r.dest_tc || '';
+        if (
+          routeCode.startsWith(query) ||
+          origTc.includes(query) ||
+          destTc.includes(query)
+        ) {
+          const isExact = routeCode === query;
+          candidates.push({
+            operator: 'CTB',
+            route: r.route,
+            bound: 'O',
+            ctbDir: 'outbound',
+            orig_tc: origTc,
+            dest_tc: destTc,
+            isExactRoute: isExact,
+          });
+          candidates.push({
+            operator: 'CTB',
+            route: r.route,
+            bound: 'I',
+            ctbDir: 'inbound',
+            orig_tc: destTc,
+            dest_tc: origTc,
+            isExactRoute: isExact,
+          });
+        }
+      }
+
+      // 3. 新大嶼山巴士
+      for (const r of state.masterData.nlbRoutes) {
+        const routeCode = (r.routeNo || '').toUpperCase();
+        const origTc = r.orig_c || '';
+        const destTc = r.dest_c || '';
+        if (
+          routeCode.startsWith(query) ||
+          origTc.includes(query) ||
+          destTc.includes(query)
+        ) {
+          candidates.push({
+            operator: 'NLB',
+            route: r.routeNo,
+            routeId: r.routeId,
+            orig_tc: origTc,
+            dest_tc: destTc,
+            isExactRoute: routeCode === query,
+          });
+        }
+      }
+
+      candidates.sort((a, b) => {
+        if (a.isExactRoute !== b.isExactRoute) return a.isExactRoute ? -1 : 1;
+        return a.route.localeCompare(b.route, 'zh-Hant-HK', { numeric: true });
+      });
+
+      const sliced = candidates.slice(0, 60);
+      state.directionCandidates = sliced;
+
+      titleEl.textContent = `「${escapeHtml(query)}」的搜尋結果`;
+      countEl.textContent = candidates.length > 60 ? `顯示前 60 項（共 ${candidates.length} 個方向）` : `共 ${candidates.length} 個方向`;
+
+      if (sliced.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-1.5">
+            <p class="text-sm font-bold text-slate-700">找不到與「${escapeHtml(query)}」相符的巴士路線</p>
+            <p class="text-xs text-slate-400">請檢查路線號碼或嘗試輸入其他目的地關鍵字。</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = sliced
+        .map((item, idx) => {
+          const specialTag =
+            item.operator === 'KMB' && item.serviceType !== '1'
+              ? `<span class="text-[10px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded-md">特別班次 #${escapeHtml(item.serviceType)}</span>`
+              : '';
+
+          return `
+            <button
+              onclick="selectDirection(${idx})"
+              class="w-full text-left bg-white hover:bg-blue-50/50 active:bg-blue-50 rounded-2xl border border-slate-200 hover:border-blue-400 p-4 shadow-2xs transition flex items-center justify-between gap-3 group"
+            >
+              <div class="flex items-center gap-3.5 min-w-0">
+                <div class="w-16 shrink-0 text-center">
+                  <div class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-none">${escapeHtml(item.route)}</div>
+                  <div class="mt-1.5">${getOperatorBadgeHtml(item.operator)}</div>
+                </div>
+                <div class="min-w-0 space-y-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs font-bold text-slate-400">往</span>
+                    <span class="text-base sm:text-lg font-extrabold text-slate-900 truncate">${escapeHtml(item.dest_tc)}</span>
+                    ${specialTag}
+                  </div>
+                  <div class="text-xs text-slate-500 truncate">
+                    由 ${escapeHtml(item.orig_tc)} 開出
+                  </div>
+                </div>
+              </div>
+              <span class="text-slate-300 group-hover:text-blue-600 font-bold text-lg shrink-0 transition">›</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    /**
+     * ============================================================================
+     * 階段 2：擷取沿途車站清單並透過手機 GPS 定位優先標示／捲動至最近站點
+     * ============================================================================
+     */
+    async function selectDirection(index) {
+      const dir = state.directionCandidates[index];
+      if (!dir) return;
+
+      // 在 iOS Safari / Chrome 必須於使用者點擊事件的同步堆疊內立即啟動定位請求，確保能觸發位置權限彈窗
+      const earlyGpsPromise = requestUserPositionPromise();
+
+      state.selectedDirection = dir;
+      state.selectedStop = null;
+      state.selectedStopIndex = -1;
+      state.currentStops = [];
+      state.stopFilterQuery = '';
+      state.nearestStopIndex = -1;
+      state.nearestStopDistanceM = null;
+
+      const filterInput = document.getElementById('stop-filter-input');
+      if (filterInput) filterInput.value = '';
+      document.getElementById('btn-clear-stop-filter').classList.add('hidden');
+      document.getElementById('nearest-stop-banner').classList.add('hidden');
+      document.getElementById('gps-iframe-warning').classList.add('hidden');
+      document.getElementById('gps-status-label').textContent = '正在取得手機定位…';
+
+      document.getElementById('stage2-operator-badge').outerHTML = getOperatorBadgeHtml(dir.operator, 'stage2-operator-badge');
+      document.getElementById('stage2-route-no').textContent = dir.route;
+      document.getElementById('stage2-dest').textContent = `往 ${dir.dest_tc}`;
+      document.getElementById('stage2-orig').textContent = `起點站：${dir.orig_tc}`;
+      document.getElementById('stops-total-count').textContent = '載入中…';
+
+      document.getElementById('stage2-loader').classList.remove('hidden');
+      document.getElementById('stage2-empty').classList.add('hidden');
+      document.getElementById('stops-list-wrapper').classList.add('hidden');
+
+      goToStage(2);
+
+      try {
+        let stops = [];
+
+        if (dir.operator === 'KMB') {
+          const boundWord = dir.bound === 'O' ? 'outbound' : 'inbound';
+          const url = `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${encodeURIComponent(dir.route)}/${boundWord}/${encodeURIComponent(dir.serviceType)}`;
+          const json = await fetchJsonWithRetry(url, 15000, 1);
+          const rawStops = json?.data || [];
+
+          const missingIds = rawStops
+            .map(s => s.stop)
+            .filter(id => !state.masterData.kmbStopsMap.has(id));
+
+          if (missingIds.length > 0) {
+            await Promise.allSettled(
+              missingIds.map(async (stopId) => {
+                const sJson = await fetchJsonWithRetry(`https://data.etabus.gov.hk/v1/transport/kmb/stop/${stopId}`, 10000, 0);
+                if (sJson?.data) {
+                  state.masterData.kmbStopsMap.set(stopId, {
+                    name_tc: sJson.data.name_tc || sJson.data.name_en || stopId,
+                    lat: parseFloat(sJson.data.lat),
+                    long: parseFloat(sJson.data.long),
+                  });
+                }
+              })
+            );
+          }
+
+          stops = rawStops.map((s, i) => {
+            const info = state.masterData.kmbStopsMap.get(s.stop);
+            return {
+              seq: Number(s.seq) || i + 1,
+              stopId: s.stop,
+              name_tc: info?.name_tc || `巴士站 (${s.stop})`,
+              lat: Number.isFinite(info?.lat) ? info.lat : null,
+              long: Number.isFinite(info?.long) ? info.long : null,
+            };
+          });
+        } else if (dir.operator === 'CTB') {
+          const url = `https://rt.data.gov.hk/v2/transport/citybus/route-stop/CTB/${encodeURIComponent(dir.route)}/${dir.ctbDir}`;
+          const json = await fetchJsonWithRetry(url, 15000, 1);
+          const rawStops = json?.data || [];
+
+          // 查詢尚未快取（或舊快取缺少經緯度座標）的城巴站點資料
+          const uncachedIds = rawStops
+            .map(s => s.stop)
+            .filter(id => {
+              const cached = state.ctbStopsCache.get(id);
+              return !cached || !Number.isFinite(cached.lat);
+            });
+
+          if (uncachedIds.length > 0) {
+            const newEntries = [];
+            await Promise.allSettled(
+              uncachedIds.map(async (stopId) => {
+                const sJson = await fetchJsonWithRetry(`https://rt.data.gov.hk/v2/transport/citybus/stop/${stopId}`, 12000, 1);
+                const d = sJson?.data;
+                if (d && (d.name_tc || d.name_en)) {
+                  const info = {
+                    name_tc: d.name_tc || d.name_en,
+                    lat: parseFloat(d.lat),
+                    long: parseFloat(d.long),
+                  };
+                  state.ctbStopsCache.set(stopId, info);
+                  newEntries.push([stopId, info]);
+                }
+              })
+            );
+            saveCtbStopsBatchToIDB(newEntries);
+          }
+
+          stops = rawStops.map((s, i) => {
+            const info = state.ctbStopsCache.get(s.stop);
+            return {
+              seq: Number(s.seq) || i + 1,
+              stopId: s.stop,
+              name_tc: info?.name_tc || `城巴站 (${s.stop})`,
+              lat: Number.isFinite(info?.lat) ? info.lat : null,
+              long: Number.isFinite(info?.long) ? info.long : null,
+            };
+          });
+        } else if (dir.operator === 'NLB') {
+          const url = `https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=list&routeId=${encodeURIComponent(dir.routeId)}`;
+          const json = await fetchJsonWithRetry(url, 15000, 1);
+          const rawStops = json?.stops || [];
+          stops = rawStops.map((s, i) => {
+            const lat = parseFloat(s.latitude);
+            const long = parseFloat(s.longitude);
+            return {
+              seq: i + 1,
+              stopId: String(s.stopId),
+              name_tc: s.stopName_c || s.stopName_e || `嶼巴站 (${s.stopId})`,
+              lat: Number.isFinite(lat) ? lat : null,
+              long: Number.isFinite(long) ? long : null,
+            };
+          });
+        }
+
+        state.currentStops = stops;
+        document.getElementById('stage2-loader').classList.add('hidden');
+
+        if (stops.length === 0) {
+          document.getElementById('stops-total-count').textContent = '共 0 個車站';
+          document.getElementById('stage2-empty').classList.remove('hidden');
+          return;
+        }
+
+        document.getElementById('stops-total-count').textContent = `共 ${stops.length} 個車站`;
+        document.getElementById('stops-list-wrapper').classList.remove('hidden');
+        renderStopsList();
+
+        // 套用點擊方向時同步取得的 GPS 定位結果
+        await applyNearestStopFromPromise(earlyGpsPromise, false);
+      } catch (err) {
+        console.error('載入車站列表失敗:', err);
+        document.getElementById('stage2-loader').classList.add('hidden');
+        document.getElementById('stops-total-count').textContent = '載入失敗';
+        document.getElementById('stage2-empty').classList.remove('hidden');
+        showToast('擷取沿途車站清單失敗，請稍後再試。', 'error');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 手機 GPS 定位（相容 iOS Chrome / Safari 兩段式定位與 HTTPS 安全檢查）
+     * ============================================================================
+     */
+    function requestUserPositionPromise() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject({ code: 0, message: '瀏覽器不支援定位' });
+          return;
+        }
+        // iOS Chrome / Safari 在非 HTTPS（http:// 區域網路 IP 或 file://）會直接封鎖定位
+        if (window.isSecureContext === false) {
+          reject({ code: 99, message: 'iOS 需使用 HTTPS 網址才可啟用 GPS 定位' });
+          return;
+        }
+
+        // 第一階段：先用快速定位模式（在 iOS 室內或高樓密集區比 highAccuracy 更快成功）
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve(pos),
+          (err) => {
+            // 若首次逾時或暫時無法取得位置，改用高精度模式再重試一次
+            if (err.code === 2 || err.code === 3) {
+              navigator.geolocation.getCurrentPosition(
+                (pos2) => resolve(pos2),
+                (err2) => reject(err2),
+                { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+              );
+            } else {
+              reject(err);
+            }
+          },
+          {
+            enableHighAccuracy: false,
+            timeout: 10000,
+            maximumAge: 60000,
+          }
+        );
+      });
+    }
+
+    async function locateNearestStop(isManualTrigger = false) {
+      if (!state.currentStops.length) return;
+      const gpsLabel = document.getElementById('gps-status-label');
+      if (gpsLabel) gpsLabel.textContent = '正在取得手機位置…';
+
+      const posPromise = requestUserPositionPromise();
+      await applyNearestStopFromPromise(posPromise, isManualTrigger);
+    }
+
+    async function applyNearestStopFromPromise(posPromise, isManualTrigger = false) {
+      const gpsLabel = document.getElementById('gps-status-label');
+      try {
+        const pos = await posPromise;
+        const userLat = pos.coords.latitude;
+        const userLon = pos.coords.longitude;
+        state.userCoords = { lat: userLat, long: userLon };
+
+        let minDist = Infinity;
+        let nearestIdx = -1;
+
+        state.currentStops.forEach((stop, idx) => {
+          if (Number.isFinite(stop.lat) && Number.isFinite(stop.long)) {
+            const dist = calcDistanceMeters(userLat, userLon, stop.lat, stop.long);
+            stop.distanceMeters = dist;
+            if (dist < minDist) {
+              minDist = dist;
+              nearestIdx = idx;
+            }
+          } else {
+            stop.distanceMeters = null;
+          }
+        });
+
+        if (nearestIdx !== -1) {
+          state.nearestStopIndex = nearestIdx;
+          state.nearestStopDistanceM = Math.round(minDist);
+          const nearestStop = state.currentStops[nearestIdx];
+
+          if (gpsLabel) gpsLabel.textContent = '已按目前位置標示最近站點';
+          document.getElementById('gps-iframe-warning').classList.add('hidden');
+
+          const banner = document.getElementById('nearest-stop-banner');
+          document.getElementById('nearest-stop-seq').textContent = nearestStop.seq;
+          document.getElementById('nearest-stop-name').textContent = nearestStop.name_tc;
+          document.getElementById('nearest-stop-distance').textContent = `距離約 ${formatDistanceText(minDist)}`;
+          banner.classList.remove('hidden');
+
+          renderStopsList();
+
+          setTimeout(() => {
+            const targetRow = document.getElementById(`stop-row-${nearestIdx}`);
+            if (targetRow) {
+              targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }, 150);
+
+          if (isManualTrigger) {
+            showToast(`已定位！最近車站為第 ${nearestStop.seq} 站「${nearestStop.name_tc}」（約 ${formatDistanceText(minDist)}）`, 'success');
+          }
+        } else {
+          if (gpsLabel) gpsLabel.textContent = '此路線暫無車站座標資料';
+        }
+      } catch (err) {
+        console.warn('GPS 定位失敗:', err);
+        const isEmbeddedIframe = window.self !== window.top;
+        let reasonText = '未能取得位置';
+
+        if (isEmbeddedIframe) {
+          reasonText = 'Google Sites 框架限制 GPS 權限';
+          const warnBox = document.getElementById('gps-iframe-warning');
+          const standaloneBtn = document.getElementById('btn-open-standalone');
+          if (warnBox && standaloneBtn) {
+            standaloneBtn.href = window.location.href;
+            warnBox.classList.remove('hidden');
+          }
+        } else if (err?.code === 99) {
+          reasonText = '需 HTTPS 連線才支援 iOS 定位';
+        } else if (err?.code === 1) {
+          reasonText = '請於 iOS 設定開啟 Chrome 定位權限';
+        } else if (err?.code === 3) {
+          reasonText = 'GPS 定位逾時，可按右上「定位最近站」重試';
+        }
+
+        if (gpsLabel) gpsLabel.textContent = reasonText;
+        if (isManualTrigger) {
+          showToast(
+            isEmbeddedIframe
+              ? 'Google Sites 的內嵌框架會被 iOS 封鎖定位權限，建議改用 GitHub Pages / Cloudflare Pages 託管，或點選「在獨立分頁開啟」。'
+              : reasonText,
+            'error'
+          );
+        }
+      }
+    }
+
+    function selectNearestStopNow() {
+      if (state.nearestStopIndex >= 0 && state.nearestStopIndex < state.currentStops.length) {
+        selectStop(state.nearestStopIndex);
+      }
+    }
+
+    // Haversine 球面距離公式（回傳公尺）
+    function calcDistanceMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = deg => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    function formatDistanceText(meters) {
+      if (!Number.isFinite(meters)) return '';
+      if (meters < 1000) return `${Math.round(meters)} 米`;
+      return `${(meters / 1000).toFixed(1)} 公里`;
+    }
+
+    function filterStopsList(val) {
+      state.stopFilterQuery = (val || '').trim();
+      document.getElementById('btn-clear-stop-filter').classList.toggle('hidden', state.stopFilterQuery.length === 0);
+      renderStopsList();
+    }
+
+    function clearStopFilter() {
+      const input = document.getElementById('stop-filter-input');
+      input.value = '';
+      filterStopsList('');
+      input.focus();
+    }
+
+    function renderStopsList() {
+      const listEl = document.getElementById('stops-list');
+      const q = state.stopFilterQuery.toLowerCase();
+
+      const rows = state.currentStops
+        .map((stop, idx) => ({ stop, idx }))
+        .filter(({ stop }) => !q || stop.name_tc.toLowerCase().includes(q));
+
+      if (rows.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-6 text-center text-xs text-slate-400">
+            找不到包含「${escapeHtml(state.stopFilterQuery)}」的車站名稱
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = rows
+        .map(({ stop, idx }) => {
+          const isNearest = idx === state.nearestStopIndex;
+          const rowBgClass = isNearest
+            ? 'bg-emerald-50/90 hover:bg-emerald-100/80 border-l-4 border-l-emerald-500'
+            : 'hover:bg-blue-50/70 active:bg-blue-100/70';
+          const badgeClass = isNearest
+            ? 'bg-emerald-600 text-white'
+            : 'bg-slate-100 group-hover:bg-blue-600 group-hover:text-white text-slate-600';
+
+          const distChip = Number.isFinite(stop.distanceMeters)
+            ? `<span class="text-[11px] font-bold ${isNearest ? 'bg-emerald-600 text-white px-2 py-0.5 rounded-full' : 'text-slate-400'}">${isNearest ? '最近站點・' : ''}${formatDistanceText(stop.distanceMeters)}</span>`
+            : '';
+
+          return `
+            <button
+              id="stop-row-${idx}"
+              onclick="selectStop(${idx})"
+              class="w-full text-left px-4 py-3.5 transition flex items-center justify-between gap-3 group ${rowBgClass}"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 transition ${badgeClass}">
+                  ${stop.seq}
+                </span>
+                <div class="min-w-0">
+                  <div class="text-sm sm:text-base font-bold text-slate-800 group-hover:text-blue-900 truncate">
+                    ${escapeHtml(stop.name_tc)}
+                  </div>
+                  ${distChip ? `<div class="mt-0.5">${distChip}</div>` : ''}
+                </div>
+              </div>
+              <span class="text-xs font-bold ${isNearest ? 'text-emerald-700' : 'text-blue-600'} opacity-85 group-hover:opacity-100 shrink-0">
+                查看到站 ›
+              </span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    /**
+     * ============================================================================
+     * 階段 3：點選上車巴士站，顯示實時到站時間並啟動 30 秒自動更新
+     * ============================================================================
+     */
+    function selectStop(stopIndex) {
+      const stop = state.currentStops[stopIndex];
+      const dir = state.selectedDirection;
+      if (!stop || !dir) return;
+
+      state.selectedStopIndex = stopIndex;
+      state.selectedStop = stop;
+
+      document.getElementById('stage3-operator-badge').outerHTML = getOperatorBadgeHtml(dir.operator, 'stage3-operator-badge');
+      document.getElementById('stage3-route-no').textContent = dir.route;
+      document.getElementById('stage3-dest').textContent = `往 ${dir.dest_tc}`;
+      document.getElementById('stage3-stop-seq').textContent = stop.seq;
+      document.getElementById('stage3-stop-name').textContent = stop.name_tc;
+
+      document.getElementById('btn-prev-stop').disabled = stopIndex <= 0;
+      document.getElementById('btn-next-stop').disabled = stopIndex >= state.currentStops.length - 1;
+
+      saveRecentStop({
+        operator: dir.operator,
+        route: dir.route,
+        bound: dir.bound || '',
+        ctbDir: dir.ctbDir || '',
+        serviceType: dir.serviceType || '1',
+        routeId: dir.routeId || '',
+        orig_tc: dir.orig_tc,
+        dest_tc: dir.dest_tc,
+        stopId: stop.stopId,
+        stopName_tc: stop.name_tc,
+        seq: stop.seq,
+      });
+
+      goToStage(3);
+      fetchLiveEta(false);
+      startEtaCountdown();
+    }
+
+    function stepAdjacentStop(delta) {
+      const nextIdx = state.selectedStopIndex + delta;
+      if (nextIdx >= 0 && nextIdx < state.currentStops.length) {
+        selectStop(nextIdx);
+      }
+    }
+
+    function startEtaCountdown() {
+      if (state.etaTimer) clearInterval(state.etaTimer);
+      state.countdownSeconds = 30;
+      updateCountdownVisuals();
+
+      state.etaTimer = setInterval(() => {
+        state.countdownSeconds -= 1;
+        if (state.countdownSeconds <= 0) {
+          state.countdownSeconds = 30;
+          fetchLiveEta(false);
+        }
+        updateCountdownVisuals();
+      }, 1000);
+    }
+
+    function updateCountdownVisuals() {
+      const badge = document.getElementById('eta-countdown-badge');
+      const bar = document.getElementById('eta-countdown-bar');
+      if (badge) badge.textContent = `${state.countdownSeconds} 秒後自動更新`;
+      if (bar) bar.style.width = `${(state.countdownSeconds / 30) * 100}%`;
+    }
+
+    async function fetchLiveEta(isManualRefresh = false) {
+      const dir = state.selectedDirection;
+      const stop = state.selectedStop;
+      if (!dir || !stop) return;
+
+      if (isManualRefresh) {
+        state.countdownSeconds = 30;
+        updateCountdownVisuals();
+      }
+
+      const loaderEl = document.getElementById('eta-loader');
+      const listEl = document.getElementById('eta-results-list');
+      loaderEl.classList.remove('hidden');
+
+      try {
+        let arrivals = [];
+
+        if (dir.operator === 'KMB') {
+          const url = `https://data.etabus.gov.hk/v1/transport/kmb/eta/${encodeURIComponent(stop.stopId)}/${encodeURIComponent(dir.route)}/${encodeURIComponent(dir.serviceType)}`;
+          const json = await fetchJsonWithRetry(url, 12000, 1);
+          const rows = (json?.data || []).filter(item => item.dir === dir.bound);
+          rows.sort((a, b) => (a.eta_seq || 99) - (b.eta_seq || 99));
+
+          arrivals = rows.map((item, i) => ({
+            seqLabel: `第 ${i + 1} 班`,
+            etaIso: item.eta,
+            remark: item.rmk_tc || item.rmk_en || '',
+          }));
+        } else if (dir.operator === 'CTB') {
+          const url = `https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${encodeURIComponent(stop.stopId)}/${encodeURIComponent(dir.route)}`;
+          const json = await fetchJsonWithRetry(url, 12000, 1);
+          const rows = (json?.data || []).filter(item => item.dir === dir.bound);
+          rows.sort((a, b) => (a.eta_seq || 99) - (b.eta_seq || 99));
+
+          arrivals = rows.map((item, i) => ({
+            seqLabel: `第 ${i + 1} 班`,
+            etaIso: item.eta,
+            remark: item.rmk_tc || item.rmk_en || '',
+          }));
+        } else if (dir.operator === 'NLB') {
+          const url = `https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=estimatedArrivals&routeId=${encodeURIComponent(dir.routeId)}&stopId=${encodeURIComponent(stop.stopId)}&language=zh`;
+          const json = await fetchJsonWithRetry(url, 12000, 1);
+          const rows = json?.estimatedArrivals || [];
+
+          arrivals = rows.map((item, i) => {
+            const isoTime = item.estimatedArrivalTime ? item.estimatedArrivalTime.replace(' ', 'T') + '+08:00' : null;
+            const departText = item.depart === '1' ? '已由總站開出' : '尚未由總站開出';
+            return {
+              seqLabel: `第 ${i + 1} 班`,
+              etaIso: isoTime,
+              remark: departText,
+            };
+          });
+        }
+
+        loaderEl.classList.add('hidden');
+        document.getElementById('eta-last-updated').textContent = `最後更新時間：${formatTimeOnly(new Date())}`;
+
+        if (arrivals.length === 0) {
+          listEl.innerHTML = `
+            <div class="p-8 text-center space-y-1.5">
+              <p class="text-base font-bold text-slate-700">暫時未有未來班次資料</p>
+              <p class="text-xs text-slate-400">可能已過尾班車時間、尚未開出頭班車，或該站為終點落客站。</p>
+            </div>
+          `;
+          return;
+        }
+
+        listEl.innerHTML = arrivals
+          .map((bus) => {
+            if (!bus.etaIso) {
+              return `
+                <div class="p-4 flex items-center justify-between gap-3">
+                  <div class="space-y-1">
+                    <span class="text-xs font-bold text-slate-500">${bus.seqLabel}</span>
+                    <div class="text-sm font-bold text-slate-700">${escapeHtml(bus.remark || '暫無預計到站時間')}</div>
+                  </div>
+                  <span class="text-sm font-bold text-slate-400">-- 分鐘</span>
+                </div>
+              `;
+            }
+
+            const etaDate = new Date(bus.etaIso);
+            const diffMin = Math.max(0, Math.round((etaDate.getTime() - Date.now()) / 60000));
+            const clockStr = formatTimeOnly(etaDate).slice(0, 5);
+
+            const minBadge =
+              diffMin === 0
+                ? `<span class="text-xl sm:text-2xl font-black text-emerald-600">即將抵達</span>`
+                : `<div class="text-right"><span class="text-2xl sm:text-3xl font-black text-blue-700">${diffMin}</span> <span class="text-xs font-bold text-slate-600">分鐘</span></div>`;
+
+            return `
+              <div class="p-4 flex items-center justify-between gap-3">
+                <div class="space-y-1 min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">${bus.seqLabel}</span>
+                    <span class="text-xs font-semibold text-slate-500">預計 ${clockStr} 到站</span>
+                  </div>
+                  ${bus.remark ? `<div class="text-xs text-amber-700 font-medium">${escapeHtml(bus.remark)}</div>` : ''}
+                </div>
+                <div class="shrink-0">${minBadge}</div>
+              </div>
+            `;
+          })
+          .join('');
+      } catch (err) {
+        console.error('查詢實時 ETA 失敗:', err);
+        loaderEl.classList.add('hidden');
+        listEl.innerHTML = `
+          <div class="p-8 text-center space-y-2">
+            <p class="text-sm font-bold text-red-600">讀取實時到站資料失敗</p>
+            <p class="text-xs text-slate-500">巴士公司伺服器暫時繁忙，請按右上角「立即更新」重試。</p>
+          </div>
+        `;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 最近查詢車站紀錄（localStorage）
+     * ============================================================================
+     */
+    function getRecentStops() {
+      try {
+        return JSON.parse(localStorage.getItem(CACHE_KEY_RECENT) || '[]');
+      } catch {
+        return [];
+      }
+    }
+
+    function saveRecentStop(entry) {
+      const list = getRecentStops().filter(
+        item => !(item.operator === entry.operator && item.route === entry.route && item.stopId === entry.stopId && item.bound === entry.bound)
+      );
+      list.unshift(entry);
+      localStorage.setItem(CACHE_KEY_RECENT, JSON.stringify(list.slice(0, 8)));
+      renderRecentStops();
+    }
+
+    function clearRecentStops() {
+      localStorage.removeItem(CACHE_KEY_RECENT);
+      renderRecentStops();
+    }
+
+    function renderRecentStops() {
+      const wrapper = document.getElementById('recent-stops-wrapper');
+      const listEl = document.getElementById('recent-stops-list');
+      const list = getRecentStops();
+
+      if (!list.length) {
+        wrapper.classList.add('hidden');
+        return;
+      }
+
+      wrapper.classList.remove('hidden');
+      listEl.innerHTML = list
+        .map((item, idx) => `
+          <button
+            onclick="openRecentStop(${idx})"
+            class="shrink-0 text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl px-3 py-2 transition space-y-0.5 max-w-[190px]"
+          >
+            <div class="flex items-center gap-1.5">
+              ${getOperatorBadgeHtml(item.operator)}
+              <span class="text-sm font-black text-slate-900">${escapeHtml(item.route)}</span>
+            </div>
+            <div class="text-xs font-bold text-slate-700 truncate">${escapeHtml(item.stopName_tc)}</div>
+            <div class="text-[10px] text-slate-400 truncate">往 ${escapeHtml(item.dest_tc)}</div>
+          </button>
+        `)
+        .join('');
+    }
+
+    function openRecentStop(idx) {
+      const item = getRecentStops()[idx];
+      if (!item) return;
+
+      state.selectedDirection = {
+        operator: item.operator,
+        route: item.route,
+        bound: item.bound,
+        ctbDir: item.ctbDir,
+        serviceType: item.serviceType,
+        routeId: item.routeId,
+        orig_tc: item.orig_tc,
+        dest_tc: item.dest_tc,
+      };
+      state.currentStops = [
+        {
+          seq: item.seq || 1,
+          stopId: item.stopId,
+          name_tc: item.stopName_tc,
+        },
+      ];
+      selectStop(0);
+    }
+
+    /**
+     * ============================================================================
+     * 輔助工具函式
+     * ============================================================================
+     */
+    function getOperatorBadgeHtml(op, idAttr = '') {
+      const idStr = idAttr ? `id="${idAttr}"` : '';
+      if (op === 'KMB') {
+        return `<span ${idStr} class="inline-block text-[11px] font-extrabold bg-kmb text-white px-2 py-0.5 rounded-md">九巴/龍運</span>`;
+      }
+      if (op === 'CTB') {
+        return `<span ${idStr} class="inline-block text-[11px] font-extrabold bg-ctb text-ctb-navy px-2 py-0.5 rounded-md">城巴</span>`;
+      }
+      return `<span ${idStr} class="inline-block text-[11px] font-extrabold bg-nlb text-white px-2 py-0.5 rounded-md">嶼巴</span>`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatFullDateTime(date) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function formatShortDate(date) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`;
+    }
+
+    function formatTimeOnly(date) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    }
+  </script>
+</body>
+</html>
