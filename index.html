@@ -345,14 +345,14 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- 階段 3：實時到站預報、Google 地圖步行前往上車站 及 目的地巴士行程規劃      -->
+    <!-- 階段 3：實時到站預報、Google 地圖步行前往上車站 及 本路線實際行車路徑規劃 -->
     <!-- =================================================================== -->
     <section id="stage-3" class="hidden space-y-4">
       <!-- 路線與上車車站摘要卡片 -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <button
-            onclick="goToStage(2)"
+            onclick="openAllStopsFromStage3()"
             class="inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl transition"
           >
             <span>← 返回車站列表</span>
@@ -450,7 +450,7 @@
         <div id="eta-results-list" class="divide-y divide-slate-100"></div>
       </div>
 
-      <!-- 功能 2：選擇落車巴士站 & Google 地圖巴士行程路線規劃 -->
+      <!-- 功能 2：選擇落車巴士站 & 以本巴士線所有中途站串聯 Google 地圖實際行車路線 -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -460,8 +460,8 @@
               </svg>
             </span>
             <div>
-              <h3 class="text-sm font-extrabold text-slate-800">Google 地圖巴士行程規劃</h3>
-              <p class="text-[11px] text-slate-500">選擇目的地落車站，一鍵查看乘搭巴士的完整路線及時間</p>
+              <h3 class="text-sm font-extrabold text-slate-800">本巴士路線實際行車軌跡（Google 地圖）</h3>
+              <p class="text-[11px] text-slate-500">自動串聯上車站至落車站之間的所有中途站為途經點，精準顯示本路線走線及預計車程</p>
             </div>
           </div>
         </div>
@@ -469,7 +469,7 @@
         <div class="space-y-2.5 pt-1">
           <div>
             <label for="dest-stop-select" class="block text-xs font-bold text-slate-600 mb-1">
-              選擇目的地落車巴士站（預設為此路線總站）
+              選擇目的地落車巴士站（預設為此路線終點總站）
             </label>
             <select
               id="dest-stop-select"
@@ -480,27 +480,21 @@
             </select>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
-              <input
-                id="chk-transit-from-current"
-                type="checkbox"
-                checked
-                class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              <span>由「目前所在位置」出發（取消勾選則由「上車巴士站」出發）</span>
-            </label>
+          <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <span id="route-waypoints-summary" class="text-xs font-bold text-indigo-900">
+              將沿本巴士路線依次經過中間各站前往目的地
+            </span>
 
             <button
               id="btn-gmap-bus-route"
-              onclick="openGoogleMapsBusTransit()"
+              onclick="openGoogleMapsExactBusPath()"
               disabled
               class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-xs sm:text-sm font-extrabold bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 disabled:opacity-40 text-white px-4 py-2.5 rounded-xl shadow-xs transition"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
               </svg>
-              <span>開啟 Google 地圖巴士路線 ↗</span>
+              <span>開啟本巴士線 Google 地圖路線 ↗</span>
             </button>
           </div>
         </div>
@@ -556,6 +550,7 @@
       selectedDestStopIndex: -1,
       etaTimer: null,
       countdownSeconds: 30,
+      isLoadingFullStopsInBg: false,
     };
 
     window.addEventListener('DOMContentLoaded', async () => {
@@ -1179,14 +1174,56 @@
     }
 
     /**
+     * 從階段 3 按「返回車站列表」時，確保完整車站清單已載入並渲染
+     */
+    async function openAllStopsFromStage3() {
+      const dir = state.selectedDirection;
+      if (!dir) {
+        goToStage(1);
+        return;
+      }
+
+      document.getElementById('stage2-operator-badge').outerHTML = getOperatorBadgeHtml(dir.operator, 'stage2-operator-badge');
+      document.getElementById('stage2-route-no').textContent = dir.route;
+      document.getElementById('stage2-dest').textContent = `往 ${dir.dest_tc}`;
+      document.getElementById('stage2-orig').textContent = `起點站：${dir.orig_tc}`;
+
+      if (state.currentStops.length > 1) {
+        document.getElementById('stops-total-count').textContent = `共 ${state.currentStops.length} 個車站`;
+        document.getElementById('stage2-loader').classList.add('hidden');
+        document.getElementById('stage2-empty').classList.add('hidden');
+        document.getElementById('stops-list-wrapper').classList.remove('hidden');
+        renderStopsList();
+        goToStage(2);
+        return;
+      }
+
+      goToStage(2);
+      document.getElementById('stage2-loader').classList.remove('hidden');
+      document.getElementById('stops-list-wrapper').classList.add('hidden');
+      try {
+        const stops = await fetchStopsForDirection(dir);
+        state.currentStops = stops;
+        document.getElementById('stage2-loader').classList.add('hidden');
+        document.getElementById('stops-total-count').textContent = `共 ${stops.length} 個車站`;
+        document.getElementById('stops-list-wrapper').classList.remove('hidden');
+        renderStopsList();
+      } catch (e) {
+        document.getElementById('stage2-loader').classList.add('hidden');
+        document.getElementById('stage2-empty').classList.remove('hidden');
+      }
+    }
+
+    /**
      * 獨立抽取：根據路線方向擷取完整沿途車站（含經緯度座標）
      */
     async function fetchStopsForDirection(dir) {
       let stops = [];
 
       if (dir.operator === 'KMB') {
-        const boundWord = dir.bound === 'O' ? 'outbound' : 'inbound';
-        const url = `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${encodeURIComponent(dir.route)}/${boundWord}/${encodeURIComponent(dir.serviceType)}`;
+        const boundWord = dir.bound === 'I' ? 'inbound' : 'outbound';
+        const serviceType = dir.serviceType || '1';
+        const url = `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${encodeURIComponent(dir.route)}/${boundWord}/${encodeURIComponent(serviceType)}`;
         const json = await fetchJsonWithRetry(url, 15000, 1);
         const rawStops = json?.data || [];
 
@@ -1220,7 +1257,8 @@
           };
         });
       } else if (dir.operator === 'CTB') {
-        const url = `https://rt.data.gov.hk/v2/transport/citybus/route-stop/CTB/${encodeURIComponent(dir.route)}/${dir.ctbDir}`;
+        const ctbDirWord = dir.ctbDir || (dir.bound === 'I' ? 'inbound' : 'outbound');
+        const url = `https://rt.data.gov.hk/v2/transport/citybus/route-stop/CTB/${encodeURIComponent(dir.route)}/${ctbDirWord}`;
         const json = await fetchJsonWithRetry(url, 15000, 1);
         const rawStops = json?.data || [];
 
@@ -1538,7 +1576,7 @@
         operator: dir.operator,
         route: dir.route,
         bound: dir.bound || '',
-        ctbDir: dir.ctbDir || '',
+        ctbDir: dir.ctbDir || (dir.bound === 'I' ? 'inbound' : 'outbound'),
         serviceType: dir.serviceType || '1',
         routeId: dir.routeId || '',
         orig_tc: dir.orig_tc,
@@ -1562,15 +1600,14 @@
 
     /**
      * ============================================================================
-     * 階段 3 新增功能 1 & 2：Google 地圖步行前往上車站 + 目的地巴士行程規劃
+     * 階段 3 新增功能 1 & 2：Google 地圖步行前往上車站 + 沿本巴士線實際行車軌跡規劃
      * ============================================================================
      */
-    function formatStopDestinationParam(stop) {
+    function formatStopCoordOrName(stop) {
       if (!stop) return '';
       if (Number.isFinite(stop.lat) && Number.isFinite(stop.long)) {
         return `${stop.lat},${stop.long}`;
       }
-      // 若該車站缺少經緯度座標，退回以「香港 + 站名（去除括號編號）」搜尋
       const cleanName = String(stop.name_tc || '').replace(/\s*\([A-Z0-9]+\)\s*$/i, '').trim();
       return `香港 ${cleanName} 巴士站`;
     }
@@ -1580,12 +1617,11 @@
       const stop = state.selectedStop;
       if (!stop) return;
 
-      const destParam = encodeURIComponent(formatStopDestinationParam(stop));
+      const destParam = encodeURIComponent(formatStopCoordOrName(stop));
       const originParam = state.userCoords
         ? `&origin=${encodeURIComponent(`${state.userCoords.lat},${state.userCoords.long}`)}`
         : '';
 
-      // 若未傳入 origin，Google Maps 預設以用戶「您的位置 (My Location)」作為起點
       const mapsUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${destParam}&travelmode=walking`;
       window.open(mapsUrl, '_blank', 'noopener');
     }
@@ -1594,28 +1630,35 @@
     function populateDestinationStopSelector(boardingIndex) {
       const selectEl = document.getElementById('dest-stop-select');
       const goBtn = document.getElementById('btn-gmap-bus-route');
+      const summaryEl = document.getElementById('route-waypoints-summary');
       if (!selectEl || !goBtn) return;
 
       const total = state.currentStops.length;
 
-      // 若是從「最近查詢紀錄」直接開啟（僅載入單一站），提供載入完整路線按鈕或允許選擇
-      if (total <= 1 || boardingIndex >= total - 1) {
+      // 若是從「最近查詢紀錄」直接開啟（僅暫存單一站），提示正在背景自動載入完整沿途車站
+      if (total <= 1) {
         selectEl.innerHTML = '';
-        if (total <= 1 && state.selectedDirection) {
-          const opt = document.createElement('option');
-          opt.value = 'LOAD_FULL_STOPS';
-          opt.textContent = '載入此路線完整沿途車站以選擇落車站…';
-          selectEl.appendChild(opt);
-          goBtn.disabled = false;
-          state.selectedDestStopIndex = -1;
-        } else {
-          const opt = document.createElement('option');
-          opt.value = '';
-          opt.textContent = '目前所選車站已是此路線終點總站';
-          selectEl.appendChild(opt);
-          goBtn.disabled = true;
-          state.selectedDestStopIndex = -1;
+        const opt = document.createElement('option');
+        opt.value = 'LOAD_FULL_STOPS';
+        opt.textContent = state.isLoadingFullStopsInBg
+          ? '正在自動載入本路線沿途落車站清單…'
+          : '點此重新載入本路線沿途落車站清單…';
+        selectEl.appendChild(opt);
+        goBtn.disabled = state.isLoadingFullStopsInBg;
+        state.selectedDestStopIndex = -1;
+        if (summaryEl) {
+          summaryEl.textContent = state.isLoadingFullStopsInBg
+            ? '正在背景擷取本巴士路線完整中途站與終點站…'
+            : '點擊右側按鈕即可載入本巴士路線沿途落車站';
         }
+        return;
+      }
+
+      if (boardingIndex >= total - 1) {
+        selectEl.innerHTML = '<option value="">目前所選車站已是此路線終點總站</option>';
+        goBtn.disabled = true;
+        state.selectedDestStopIndex = -1;
+        if (summaryEl) summaryEl.textContent = '已抵達終點站，無需再設定落車站';
         return;
       }
 
@@ -1623,7 +1666,8 @@
       for (let i = boardingIndex + 1; i < total; i++) {
         const s = state.currentStops[i];
         const isTerminus = i === total - 1;
-        const suffix = isTerminus ? '（終點總站）' : `（途經 ${i - boardingIndex} 個站）`;
+        const stopDiff = i - boardingIndex;
+        const suffix = isTerminus ? `（終點總站・共 ${stopDiff} 個站）` : `（途經 ${stopDiff} 個站）`;
         optionsHtml.push(
           `<option value="${i}" ${isTerminus ? 'selected' : ''}>第 ${s.seq} 站：${escapeHtml(s.name_tc)} ${suffix}</option>`
         );
@@ -1632,38 +1676,77 @@
       selectEl.innerHTML = optionsHtml.join('');
       state.selectedDestStopIndex = total - 1;
       goBtn.disabled = false;
+      updateWaypointsSummaryText(boardingIndex, total - 1);
+    }
+
+    function updateWaypointsSummaryText(boardIdx, destIdx) {
+      const summaryEl = document.getElementById('route-waypoints-summary');
+      const dir = state.selectedDirection;
+      if (!summaryEl || !dir || boardIdx < 0 || destIdx <= boardIdx) return;
+
+      const intermediateCount = destIdx - boardIdx - 1;
+      const opName = dir.operator === 'KMB' ? '九巴/龍運' : (dir.operator === 'CTB' ? '城巴' : '嶼巴');
+      if (intermediateCount > 0) {
+        summaryEl.textContent = `鎖定【${opName} ${dir.route}】行車走線：依次經過中間 ${intermediateCount} 個中途站直達落車站`;
+      } else {
+        summaryEl.textContent = `鎖定【${opName} ${dir.route}】行車走線：直接前往下一站落車`;
+      }
+    }
+
+    /**
+     * 背景補齊完整沿途車站清單（用於從「最近查詢車站」直接進入階段 3 時）
+     */
+    async function hydrateFullStopsInBackground(expectedStopId) {
+      const dir = state.selectedDirection;
+      if (!dir || state.isLoadingFullStopsInBg) return;
+
+      state.isLoadingFullStopsInBg = true;
+      populateDestinationStopSelector(state.selectedStopIndex);
+
+      try {
+        const fullStops = await fetchStopsForDirection(dir);
+        // 確保使用者仍停留在同一路線與車站
+        if (
+          fullStops.length > 0 &&
+          state.selectedStop &&
+          state.selectedStop.stopId === expectedStopId
+        ) {
+          state.currentStops = fullStops;
+          let matchedIdx = fullStops.findIndex(s => String(s.stopId) === String(expectedStopId));
+          if (matchedIdx < 0 && state.selectedStop.seq) {
+            matchedIdx = fullStops.findIndex(s => s.seq === state.selectedStop.seq);
+          }
+          const newIdx = matchedIdx >= 0 ? matchedIdx : 0;
+          state.selectedStopIndex = newIdx;
+          state.selectedStop = fullStops[newIdx];
+
+          document.getElementById('stage3-stop-seq').textContent = state.selectedStop.seq;
+          document.getElementById('stage3-stop-name').textContent = state.selectedStop.name_tc;
+          document.getElementById('btn-prev-stop').disabled = newIdx <= 0;
+          document.getElementById('btn-next-stop').disabled = newIdx >= fullStops.length - 1;
+        } else if (fullStops.length === 0) {
+          showToast('未能從伺服器取得此路線的沿途車站清單，請稍後重試。', 'error');
+        }
+      } catch (e) {
+        console.warn('背景載入完整沿途車站失敗:', e);
+        showToast('載入沿途車站清單失敗，請檢查網路後重試。', 'error');
+      } finally {
+        state.isLoadingFullStopsInBg = false;
+        populateDestinationStopSelector(state.selectedStopIndex);
+      }
     }
 
     async function handleDestStopChange(val) {
       const goBtn = document.getElementById('btn-gmap-bus-route');
       if (val === 'LOAD_FULL_STOPS' && state.selectedDirection && state.selectedStop) {
-        const selectEl = document.getElementById('dest-stop-select');
-        selectEl.disabled = true;
-        selectEl.innerHTML = '<option value="">正在載入沿途車站清單…</option>';
-        try {
-          const fullStops = await fetchStopsForDirection(state.selectedDirection);
-          if (fullStops.length > 0) {
-            state.currentStops = fullStops;
-            const matchedIdx = fullStops.findIndex(s => s.stopId === state.selectedStop.stopId);
-            const newIdx = matchedIdx >= 0 ? matchedIdx : 0;
-            state.selectedStopIndex = newIdx;
-            state.selectedStop = fullStops[newIdx];
-            document.getElementById('stage3-stop-seq').textContent = state.selectedStop.seq;
-            document.getElementById('btn-prev-stop').disabled = newIdx <= 0;
-            document.getElementById('btn-next-stop').disabled = newIdx >= fullStops.length - 1;
-            populateDestinationStopSelector(newIdx);
-          }
-        } catch (e) {
-          showToast('載入完整車站列表失敗，請稍後再試。', 'error');
-        } finally {
-          selectEl.disabled = false;
-        }
+        await hydrateFullStopsInBackground(state.selectedStop.stopId);
         return;
       }
 
       const idx = parseInt(val, 10);
-      if (Number.isInteger(idx) && idx >= 0 && idx < state.currentStops.length) {
+      if (Number.isInteger(idx) && idx > state.selectedStopIndex && idx < state.currentStops.length) {
         state.selectedDestStopIndex = idx;
+        updateWaypointsSummaryText(state.selectedStopIndex, idx);
         if (goBtn) goBtn.disabled = false;
       } else {
         state.selectedDestStopIndex = -1;
@@ -1671,35 +1754,48 @@
       }
     }
 
-    // 功能 2：開啟 Google 地圖（大眾運輸 / 巴士模式）顯示由起點至所選落車站的路線
-    async function openGoogleMapsBusTransit() {
+    // 功能 2：把上車站至落車站之間的所有中途站串聯成 Google 地圖 waypoints，鎖定本巴士線實際行車路線
+    async function openGoogleMapsExactBusPath() {
       const selectEl = document.getElementById('dest-stop-select');
-      if (selectEl && selectEl.value === 'LOAD_FULL_STOPS') {
-        await handleDestStopChange('LOAD_FULL_STOPS');
-        return;
+      if (selectEl && selectEl.value === 'LOAD_FULL_STOPS' && state.selectedStop) {
+        await hydrateFullStopsInBackground(state.selectedStop.stopId);
+        if (state.currentStops.length <= 1) return;
       }
 
-      const destStop = state.currentStops[state.selectedDestStopIndex];
-      const boardStop = state.selectedStop;
-      if (!destStop || !boardStop) {
+      const boardIdx = state.selectedStopIndex;
+      const destIdx = state.selectedDestStopIndex;
+      const boardStop = state.currentStops[boardIdx];
+      const destStop = state.currentStops[destIdx];
+
+      if (!boardStop || !destStop || destIdx <= boardIdx) {
         showToast('請先選擇有效的目的地落車巴士站。', 'error');
         return;
       }
 
-      const fromCurrent = document.getElementById('chk-transit-from-current')?.checked ?? true;
-      const destParam = encodeURIComponent(formatStopDestinationParam(destStop));
+      // 擷取上車站與落車站之間的所有中間車站作為途經點（Waypoints）
+      const middleStops = state.currentStops
+        .slice(boardIdx + 1, destIdx)
+        .filter(s => (Number.isFinite(s.lat) && Number.isFinite(s.long)) || s.name_tc);
 
-      let originQuery = '';
-      if (fromCurrent) {
-        // 若已有 GPS 座標則直接代入，否則省略 origin 讓 Google 地圖自動使用「目前位置」
-        if (state.userCoords) {
-          originQuery = `&origin=${encodeURIComponent(`${state.userCoords.lat},${state.userCoords.long}`)}`;
+      // Google Maps URL 單次建議最多傳入約 20 個 waypoints；若路線極長則均勻抽樣保留走線輪廓
+      const MAX_WAYPOINTS = 20;
+      let sampledWaypoints = middleStops;
+      if (middleStops.length > MAX_WAYPOINTS) {
+        sampledWaypoints = [];
+        const step = (middleStops.length - 1) / (MAX_WAYPOINTS - 1);
+        for (let i = 0; i < MAX_WAYPOINTS; i++) {
+          sampledWaypoints.push(middleStops[Math.round(i * step)]);
         }
-      } else {
-        originQuery = `&origin=${encodeURIComponent(formatStopDestinationParam(boardStop))}`;
       }
 
-      const mapsUrl = `https://www.google.com/maps/dir/?api=1${originQuery}&destination=${destParam}&travelmode=transit`;
+      const originParam = encodeURIComponent(formatStopCoordOrName(boardStop));
+      const destParam = encodeURIComponent(formatStopCoordOrName(destStop));
+      const waypointsParam = sampledWaypoints.length > 0
+        ? `&waypoints=${encodeURIComponent(sampledWaypoints.map(s => formatStopCoordOrName(s)).join('|'))}`
+        : '';
+
+      // 使用 travelmode=driving 配合沿途車站 waypoints，強制 Google 地圖沿該巴士線實際行車路線繪製路徑並計算行車時間
+      const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${originParam}&destination=${destParam}${waypointsParam}&travelmode=driving`;
       window.open(mapsUrl, '_blank', 'noopener');
     }
 
@@ -1901,7 +1997,6 @@
       const item = getRecentStops()[idx];
       if (!item) return;
 
-      // 嘗試從已載入的快取中補回該站經緯度
       let cachedLat = null;
       let cachedLong = null;
       if (item.operator === 'KMB' && state.masterData.kmbStopsMap.has(item.stopId)) {
@@ -1914,13 +2009,16 @@
         cachedLong = Number.isFinite(info?.long) ? info.long : null;
       }
 
+      const resolvedBound = item.bound || (item.ctbDir === 'inbound' ? 'I' : 'O');
+      const resolvedCtbDir = item.ctbDir || (resolvedBound === 'I' ? 'inbound' : 'outbound');
+
       state.selectedDirection = {
         operator: item.operator,
         route: item.route,
-        bound: item.bound,
-        ctbDir: item.ctbDir,
-        serviceType: item.serviceType,
-        routeId: item.routeId,
+        bound: resolvedBound,
+        ctbDir: resolvedCtbDir,
+        serviceType: item.serviceType || '1',
+        routeId: item.routeId || '',
         orig_tc: item.orig_tc,
         dest_tc: item.dest_tc,
       };
@@ -1934,6 +2032,8 @@
         },
       ];
       selectStop(0);
+      // 立即在背景非同步載入該路線完整沿途車站，使「目的地落車巴士站」與「上一站／下一站」自動可用
+      hydrateFullStopsInBackground(item.stopId);
     }
 
     /**
